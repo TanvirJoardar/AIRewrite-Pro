@@ -515,14 +515,76 @@ class SettingsWindow(QMainWindow):
         b1, b2 = QPushButton("Open log folder"), QPushButton("Open settings folder")
         fl.addLayout(_row(b1, b2, stretch_last=False)); lay.addWidget(fc); lay.addStretch(1)
 
+        cc, cl = _card()
+        cl.addWidget(_label("Conversion chooser", "h2"))
+        self.g_chooser_enabled = QCheckBox("Show the conversion menu")
+        cl.addWidget(self.g_chooser_enabled)
+        cl.addWidget(_label("Open menu with", "muted"))
+        self.g_chooser_trigger = QComboBox()
+        self.g_chooser_trigger.addItem("A keyboard shortcut", "hotkey")
+        self.g_chooser_trigger.addItem("After selecting text", "selection")
+        self.g_chooser_trigger.addItem("Auto Detect", "auto_detect")
+        cl.addWidget(self.g_chooser_trigger)
+        cl.addWidget(_label("After selecting text watches mouse selections. Auto Detect also recognizes Ctrl+A and Shift+Arrow/Home/End/Page Up/Down.", "hint"))
+        self.g_chooser_hotkey = QKeySequenceEdit()
+        if hasattr(self.g_chooser_hotkey, "setMaximumSequenceLength"): self.g_chooser_hotkey.setMaximumSequenceLength(1)
+        cl.addWidget(_label("Menu shortcut", "muted"))
+        cl.addWidget(self.g_chooser_hotkey)
+        cl.addWidget(_label("Selection delay", "muted"))
+        self.g_chooser_delay = QComboBox()
+        for delay in (0.5, 1.0, 2.0):
+            self.g_chooser_delay.addItem(f"{delay:g} seconds", delay)
+        cl.addWidget(self.g_chooser_delay)
+        self.g_chooser_show_hotkeys = QCheckBox("Show mode shortcuts in the menu")
+        cl.addWidget(self.g_chooser_show_hotkeys)
+        cl.addWidget(_label("Menu position", "muted"))
+        self.g_chooser_position = QComboBox()
+        for label, value in (("Above the selection", "above"), ("Near the cursor", "cursor"),
+                             ("Center of screen", "center"), ("Top of screen", "top"),
+                             ("Bottom of screen", "bottom")):
+            self.g_chooser_position.addItem(label, value)
+        cl.addWidget(self.g_chooser_position)
+        lay.insertWidget(1, cc)
+
         for w in (self.g_target, self.g_fallback):
             w.editTextChanged.connect(self._touch)
         for w in (self.g_autostart, self.g_toast, self.g_restore, self.g_cache): w.toggled.connect(self._touch)
         self.g_pos.currentIndexChanged.connect(self._touch); self.g_max.valueChanged.connect(self._touch)
+        self.g_chooser_enabled.toggled.connect(self._chooser_settings_changed)
+        self.g_chooser_trigger.currentIndexChanged.connect(self._chooser_settings_changed)
+        self.g_chooser_hotkey.keySequenceChanged.connect(self._chooser_settings_changed)
+        self.g_chooser_delay.currentIndexChanged.connect(self._touch)
+        self.g_chooser_show_hotkeys.toggled.connect(self._touch)
+        self.g_chooser_position.currentIndexChanged.connect(self._touch)
         pv.clicked.connect(self.ctl.preview_toasts)
         b1.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_dir()))))
         b2.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))
         return sc
+
+    def _chooser_settings_changed(self, *_):
+        self._touch()
+        enabled = self.g_chooser_enabled.isChecked()
+        trigger = self.g_chooser_trigger.currentData()
+        self.g_chooser_trigger.setEnabled(enabled)
+        self.g_chooser_hotkey.setEnabled(enabled and trigger == "hotkey")
+        self.g_chooser_delay.setEnabled(enabled and trigger in ("selection", "auto_detect"))
+        self.g_chooser_show_hotkeys.setEnabled(enabled)
+        self.g_chooser_position.setEnabled(enabled)
+        if not enabled:
+            return
+        if trigger == "hotkey":
+            sequence = self.g_chooser_hotkey.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
+            if sequence:
+                try: sequence = normalize_hotkey(sequence)
+                except ValueError: pass
+            if not sequence:
+                self.g_chooser_hotkey.setToolTip("Set a shortcut such as Alt+C.")
+            else:
+                try:
+                    parse_hotkey(sequence)
+                    self.g_chooser_hotkey.setToolTip("")
+                except ValueError as e:
+                    self.g_chooser_hotkey.setToolTip(str(e))
 
     # ------------------------------------------------------------------ TRY IT
     def _build_try(self) -> QWidget:
@@ -574,7 +636,7 @@ class SettingsWindow(QMainWindow):
         card, cl = _card()
         cl.addWidget(_label(f"\u00A9 {time.strftime('%Y')} {html.escape(COMPANY)}. All rights reserved.", "muted"))
         cl.addWidget(_label(f"Website: <a href='{WEBSITE}'>{WEBSITE}</a><br>Support: <a href='mailto:{SUPPORT_EMAIL}'>{SUPPORT_EMAIL}</a>", "muted"))
-        cl.addWidget(_label("Privacy: text is sent only to the AI provider you choose, only when you press a hotkey. "
+        cl.addWidget(_label("Privacy: text is sent only to the AI provider you choose, when you pick a conversion or press a mode hotkey. "
                             "API keys are stored in Windows Credential Manager. Selected text is never written to disk or logs.", "hint"))
         lay.addWidget(card); lay.addStretch(1)
         return sc
@@ -590,6 +652,13 @@ class SettingsWindow(QMainWindow):
         self.g_autostart.setChecked(bool(self.cfg["autostart"])); self.g_toast.setChecked(bool(self.cfg["toast"]))
         self.g_restore.setChecked(bool(self.cfg["restore_clipboard"])); self.g_cache.setChecked(bool(self.cfg["cache"]))
         self.g_pos.setCurrentIndex(max(self.g_pos.findData(self.cfg["toast_position"]), 0)); self.g_max.setValue(int(self.cfg["max_chars"]))
+        self.g_chooser_enabled.setChecked(bool(self.cfg.get("chooser_enabled", True)))
+        self.g_chooser_trigger.setCurrentIndex(max(self.g_chooser_trigger.findData(self.cfg.get("chooser_trigger", "hotkey")), 0))
+        self.g_chooser_hotkey.setKeySequence(QKeySequence(self.cfg.get("chooser_hotkey", "Alt+C")))
+        self.g_chooser_delay.setCurrentIndex(max(self.g_chooser_delay.findData(float(self.cfg.get("chooser_delay", 0.5))), 0))
+        self.g_chooser_show_hotkeys.setChecked(bool(self.cfg.get("chooser_show_hotkeys", True)))
+        self.g_chooser_position.setCurrentIndex(max(self.g_chooser_position.findData(self.cfg.get("chooser_position", "above")), 0))
+        self._chooser_settings_changed()
         self._refresh_mode_list(0)
         self._loading = False
         self._clean(); self.refresh_home(); self._refresh_try_modes()
@@ -599,6 +668,16 @@ class SettingsWindow(QMainWindow):
 
     def save(self) -> bool:
         self._store_form()
+        chooser_enabled = self.g_chooser_enabled.isChecked()
+        chooser_hotkey = self.g_chooser_hotkey.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
+        if chooser_hotkey:
+            try: chooser_hotkey = normalize_hotkey(chooser_hotkey)
+            except ValueError: pass
+        if chooser_enabled and self.g_chooser_trigger.currentData() == "hotkey":
+            try:
+                parse_hotkey(chooser_hotkey)
+            except ValueError as e:
+                self.goto("General"); QMessageBox.warning(self, APP_NAME, f"Conversion menu shortcut: {e}"); return False
         # validate modes
         seen: dict[str, str] = {}
         for m in self.draft["modes"]:
@@ -611,6 +690,11 @@ class SettingsWindow(QMainWindow):
             if k in seen:
                 self.goto("Modes & Hotkeys"); QMessageBox.warning(self, APP_NAME, f"\u201c{m['name']}\u201d and \u201c{seen[k]}\u201d use the same hotkey."); return False
             seen[k] = m["name"]
+        if chooser_enabled and self.g_chooser_trigger.currentData() == "hotkey":
+            chooser_key = normalize_hotkey(chooser_hotkey).lower()
+            if chooser_key in seen:
+                self.goto("General"); QMessageBox.warning(self, APP_NAME,
+                    f"The conversion menu and \u201c{seen[chooser_key]}\u201d use the same hotkey."); return False
         pid = self._form_provider_id(); p = PROVIDER_BY_ID[pid]
         d = self.draft
         d["provider"] = pid
@@ -619,6 +703,12 @@ class SettingsWindow(QMainWindow):
         d["autostart"] = self.g_autostart.isChecked(); d["toast"] = self.g_toast.isChecked()
         d["restore_clipboard"] = self.g_restore.isChecked(); d["cache"] = self.g_cache.isChecked()
         d["toast_position"] = self.g_pos.currentData(); d["max_chars"] = self.g_max.value(); d["first_run_done"] = True
+        d["chooser_enabled"] = chooser_enabled
+        d["chooser_trigger"] = self.g_chooser_trigger.currentData()
+        d["chooser_hotkey"] = chooser_hotkey or "Alt+C"
+        d["chooser_delay"] = self.g_chooser_delay.currentData()
+        d["chooser_show_hotkeys"] = self.g_chooser_show_hotkeys.isChecked()
+        d["chooser_position"] = self.g_chooser_position.currentData()
         for k, v in self._keys.items(): self.cfg.set_key(k, v)
         self.cfg.data = d
         self.cfg.save()

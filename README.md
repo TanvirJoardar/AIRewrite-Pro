@@ -11,6 +11,7 @@ Select text in any Windows app, press a hotkey, and it's replaced by the AI resu
 | Alt+P | Make professional |
 
 All hotkeys and modes are editable; you can add your own in **Settings > Modes & Hotkeys**.
+Press **Alt+C** to choose a mode from a popup, or configure **After selecting text** (mouse selection) or **Auto Detect** (mouse and keyboard selection) in **Settings > General**. The popup follows your saved modes and can show each mode's hotkey.
 
 ## Run / build
 - **Try it:** double-click `run_dev.bat` (needs Python 3.12 from python.org). The console shows startup progress and stays open while the app runs in the system tray; minimize it, and close the app from its tray menu when finished.

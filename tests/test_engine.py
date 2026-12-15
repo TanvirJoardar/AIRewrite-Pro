@@ -34,6 +34,18 @@ def test_happy_path_paste_and_status_sequence():
     assert [s.kind for s in st] == ["working", "working", "success"]
     assert st[-1].text == "Done"
 
+def test_chooser_selection_uses_captured_text_and_restores_clipboard():
+    class CapturedIO(FakeIO):
+        def copy_selection(self):
+            raise AssertionError("chooser should use its captured selection")
+
+    io = CapturedIO(selection="not the chooser text")
+    eng, st = make(ok("rewritten text"), io)
+    assert eng._busy.acquire(blocking=False)
+    eng._job(eng.cfg.mode("fix"), "chooser text", 1)
+    assert io.pasted == "rewritten text"
+    assert st[-1].kind == "success"
+
 def test_translate_status_mentions_language():
     eng, st = make(ok("x")); eng.cfg["target_language"] = "Bengali"
     run(eng, "translate")
@@ -46,6 +58,13 @@ def test_no_selection():
 def test_missing_key_opens_settings():
     eng, st = make(ok("x"), key=""); run(eng)
     assert st[-1].kind == "error" and st[-1].action == "open_settings"
+
+def test_missing_key_restores_captured_chooser_clipboard():
+    io = FakeIO()
+    eng, st = make(ok("x"), io, key="")
+    assert eng._busy.acquire(blocking=False)
+    eng._job(eng.cfg.mode("fix"), "captured selection", 1)
+    assert st[-1].action == "open_settings" and io.restored
 
 def test_auth_error_restores_clipboard_and_offers_settings():
     eng, st = make(lambda r: httpx.Response(401, json={"error": {"message": "no"}})); run(eng)

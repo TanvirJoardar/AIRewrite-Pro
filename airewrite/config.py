@@ -51,6 +51,12 @@ def defaults() -> dict:
         "toast": True,
         "toast_position": "cursor",  # cursor | top | bottom
         "restore_clipboard": True,
+        "chooser_enabled": True,
+        "chooser_hotkey": "Alt+C",
+        "chooser_trigger": "hotkey",  # hotkey | selection | auto_detect
+        "chooser_delay": 0.5,
+        "chooser_show_hotkeys": True,
+        "chooser_position": "above",  # above | cursor | center | top | bottom
         "cache": True,
         "max_chars": 8000,
         "first_run_done": False,

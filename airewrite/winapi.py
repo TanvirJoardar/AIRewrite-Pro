@@ -11,12 +11,20 @@ Why this is faster / more reliable than the original script:
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 import time
 
 IS_WINDOWS = sys.platform == "win32"
 log = logging.getLogger(__name__)
+
+_SELECTION_KEYS = frozenset((0x25, 0x26, 0x27, 0x28, 0x21, 0x22, 0x23, 0x24))
+
+
+def _is_keyboard_selection_chord(control_down: bool, shift_down: bool, pressed_keys: set[int]) -> bool:
+    return (control_down and 0x41 in pressed_keys) or (shift_down and bool(_SELECTION_KEYS.intersection(pressed_keys)))
+
 
 if IS_WINDOWS:
     import ctypes
@@ -63,7 +71,12 @@ if IS_WINDOWS:
     user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
     user32.GetAsyncKeyState.restype = ctypes.c_short
     user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = wintypes.BOOL
     user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetCursorPos.argtypes = [ctypes.c_void_p]
     user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
     user32.MapVirtualKeyW.restype = wintypes.UINT
     kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
@@ -157,6 +170,63 @@ if IS_WINDOWS:
     def foreground_window() -> int:
         return int(user32.GetForegroundWindow() or 0)
 
+    def is_own_window(hwnd: int) -> bool:
+        if not hwnd:
+            return False
+        process_id = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+        return process_id.value == os.getpid()
+
+    def activate_window(hwnd: int) -> bool:
+        return bool(user32.SetForegroundWindow(hwnd))
+
+    class POINT(ctypes.Structure):
+        _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(POINT)]
+    user32.ClientToScreen.restype = wintypes.BOOL
+
+    class RECT(ctypes.Structure):
+        _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG),
+                    ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+    class GUITHREADINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
+                    ("hwndActive", wintypes.HWND), ("hwndFocus", wintypes.HWND),
+                    ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
+                    ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND),
+                    ("rcCaret", RECT)]
+
+    user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(GUITHREADINFO)]
+    user32.GetGUIThreadInfo.restype = wintypes.BOOL
+
+    def selection_mouse_state() -> tuple[int, int, bool]:
+        point = POINT()
+        if not user32.GetCursorPos(ctypes.byref(point)):
+            return 0, 0, False
+        return point.x, point.y, bool(user32.GetAsyncKeyState(0x01) & 0x8000)
+
+    def keyboard_selection_active() -> bool:
+        down = lambda vk: bool(user32.GetAsyncKeyState(vk) & 0x8000)
+        pressed = _SELECTION_KEYS | {0x41}
+        return _is_keyboard_selection_chord(down(VK_CONTROL), down(VK_SHIFT),
+                                            {vk for vk in pressed if down(vk)})
+
+    def selection_caret_position(hwnd: int) -> tuple[int, int] | None:
+        thread_id = user32.GetWindowThreadProcessId(hwnd, None)
+        if not thread_id:
+            return None
+        info = GUITHREADINFO()
+        info.cbSize = ctypes.sizeof(info)
+        if not user32.GetGUIThreadInfo(thread_id, ctypes.byref(info)) or not info.hwndCaret:
+            return None
+        rect = info.rcCaret
+        top_left, bottom_right = POINT(rect.left, rect.top), POINT(rect.right, rect.bottom)
+        if (not user32.ClientToScreen(info.hwndCaret, ctypes.byref(top_left))
+                or not user32.ClientToScreen(info.hwndCaret, ctypes.byref(bottom_right))):
+            return None
+        return (top_left.x + bottom_right.x) // 2, top_left.y
+
     def foreground_class() -> str:
         buf = ctypes.create_unicode_buffer(256)
         user32.GetClassNameW(user32.GetForegroundWindow(), buf, 256)
@@ -188,6 +258,9 @@ if IS_WINDOWS:
 
         def foreground(self) -> int:
             return foreground_window()
+
+        def activate(self, hwnd: int) -> bool:
+            return activate_window(hwnd)
 
         # -- keys ----------------------------------------------------------
         def _wait_hotkey_release(self, timeout: float = 1.5) -> None:
@@ -238,8 +311,8 @@ if IS_WINDOWS:
                         set_clipboard_text(saved)
                 threading.Timer(0.4, _restore).start()
 
-        def restore(self) -> None:
-            if self.restore_clipboard and self._saved is not None:
+        def restore(self, force: bool = False) -> None:
+            if (self.restore_clipboard or force) and self._saved is not None:
                 set_clipboard_text(self._saved)
 
         def set_clipboard(self, text: str) -> None:
@@ -249,3 +322,8 @@ else:  # pragma: no cover
 
     def set_noactivate(hwnd: int) -> None: ...
     def set_app_id(app_id: str) -> None: ...
+    def activate_window(hwnd: int) -> bool: return False
+    def selection_mouse_state() -> tuple[int, int, bool]: return 0, 0, False
+    def is_own_window(hwnd: int) -> bool: return False
+    def selection_caret_position(hwnd: int) -> tuple[int, int] | None: return None
+    def keyboard_selection_active() -> bool: return False

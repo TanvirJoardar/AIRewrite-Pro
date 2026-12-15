@@ -80,17 +80,28 @@ class Engine:
 
     # -- hotkey entry point --------------------------------------------------
     def trigger(self, mode_id: str) -> None:
+        self._trigger(mode_id)
+
+    def trigger_selected(self, mode_id: str, text: str, foreground: int) -> bool:
+        return self._trigger(mode_id, text, foreground)
+
+    @property
+    def busy(self) -> bool:
+        return self._busy.locked()
+
+    def _trigger(self, mode_id: str, selection: str | None = None, foreground: int | None = None) -> bool:
         mode = self.cfg.mode(mode_id)
         if not mode:
-            return
+            return False
         if not self._busy.acquire(blocking=False):
             self._emit("info", "Still working on the previous request...")
-            return
-        threading.Thread(target=self._job, args=(mode,), name=f"job-{mode_id}", daemon=True).start()
+            return False
+        threading.Thread(target=self._job, args=(mode, selection, foreground), name=f"job-{mode_id}", daemon=True).start()
+        return True
 
-    def _job(self, mode: dict) -> None:
+    def _job(self, mode: dict, selection: str | None = None, foreground: int | None = None) -> None:
         t0 = time.perf_counter()
-        needs_restore = False
+        needs_restore = selection is not None
         try:
             p, base, key, model = self.active()
             if (p.needs_key and not key) or not model:
@@ -99,9 +110,13 @@ class Engine:
             hotkey = mode.get("hotkey", "")
             self._emit("working", "Reading your selection...")
             self.client.warm_async(base)  # opens the HTTPS connection while we copy
-            fg = self.io.foreground()
-            text = self.io.copy_selection()
-            needs_restore = True  # from here on we may have replaced the user's clipboard
+            fg = foreground if foreground is not None else self.io.foreground()
+            if selection is None:
+                text = self.io.copy_selection()
+                needs_restore = True  # from here on we may have replaced the user's clipboard
+            else:
+                text = selection
+                needs_restore = True  # chooser copied the selection before opening its menu
             if not text or not text.strip():
                 self._emit("error", "No text selected", f"Select some text first, then press {hotkey}.")
                 return
@@ -115,6 +130,13 @@ class Engine:
             if result.strip() == text.strip():
                 self._emit("success", "Already good - no changes needed", f"{time.perf_counter() - t0:.1f}s")
                 return
+            if selection is not None:
+                activate = getattr(self.io, "activate", None)
+                if activate:
+                    activate(fg)
+                    end = time.perf_counter() + 0.5
+                    while self.io.foreground() != fg and time.perf_counter() < end:
+                        time.sleep(0.01)
             if self.io.foreground() != fg:
                 self.io.set_clipboard(result)
                 needs_restore = False

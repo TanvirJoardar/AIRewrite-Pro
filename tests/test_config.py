@@ -5,6 +5,8 @@ def test_defaults_roundtrip_and_forward_compat():
     d = pathlib.Path(tempfile.mkdtemp())
     c = Config(d / "c.json", SecretStore(d / "s.json")).load()
     assert {m["id"] for m in c["modes"]} == {"fix", "bangla", "english", "translate", "professional"}
+    assert c["chooser_hotkey"] == "Alt+C" and c["chooser_enabled"] is True
+    assert c["chooser_trigger"] == "hotkey"
     c["target_language"] = "Bengali"; c.save()
     (d / "c.json").write_text(json.dumps({**json.loads((d / "c.json").read_text()), "future_field": 1}))
     c2 = Config(d / "c.json", SecretStore(d / "s.json")).load()

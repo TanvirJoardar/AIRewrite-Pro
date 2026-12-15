@@ -3,12 +3,13 @@ import os, sys, tempfile, pathlib, json
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import httpx
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QPoint, QTimer, Qt
 from PySide6.QtWidgets import QApplication
 from airewrite.config import Config, SecretStore
 from airewrite.main import Controller
 from airewrite.providers import AIClient
 from airewrite.engine import Status
+from airewrite.ui.chooser import create_chooser_menu
 from airewrite.ui import theme
 
 out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
@@ -25,6 +26,20 @@ def handler(req):
 
 ctl = Controller(app, cfg)
 ctl.client = AIClient(transport=httpx.MockTransport(handler)); ctl.engine.client = ctl.client
+chooser = create_chooser_menu(cfg["modes"], "French", True)
+assert len(chooser.actions()) == 5
+assert any("Rewrite" in action.text() and "Alt+R" in action.text() for action in chooser.actions())
+assert any("To &Bangla" in action.text() for action in chooser.actions())
+assert any("To &English" in action.text() for action in chooser.actions())
+custom_modes = cfg["modes"] + [{"id": "custom", "name": "Make concise", "hotkey": "Alt+M", "enabled": True}]
+chooser = create_chooser_menu(custom_modes, "French", False)
+assert any("Make concise" in action.text() and "Alt+M" not in action.text() for action in chooser.actions())
+ctl._chooser_menu = chooser
+ctl._chooser_committed = True
+chooser.aboutToHide.connect(ctl._chooser_menu_closed)
+chooser.popup(QPoint(50, 50)); app.processEvents()
+chooser.hide(); app.processEvents()
+ctl._chooser_committed = False
 ctl.open_settings(); w = ctl.settings
 suffix = "_dark" if dark else ""
 def grab(name): app.processEvents(); w.grab().save(str(out / f"{name}{suffix}.png"))
@@ -41,7 +56,18 @@ assert w.save()
 assert ctl.engine.is_configured()
 grab("4_home_ready")
 w.goto("Modes & Hotkeys"); grab("5_modes")
-w.goto("General"); grab("6_general")
+w.goto("General")
+auto_detect_index = w.g_chooser_trigger.findData("auto_detect")
+assert auto_detect_index >= 0
+assert w.g_chooser_trigger.itemText(w.g_chooser_trigger.findData("selection")) == "After selecting text"
+w._loading = True
+w.g_chooser_trigger.setCurrentIndex(auto_detect_index)
+w._chooser_settings_changed()
+assert w.g_chooser_delay.isEnabled()
+w.g_chooser_trigger.setCurrentIndex(w.g_chooser_trigger.findData("hotkey"))
+w._chooser_settings_changed()
+w._loading = False
+grab("6_general")
 w.goto("Try it"); w._try_run()
 for _ in range(100):
     app.processEvents(); time.sleep(0.02)
