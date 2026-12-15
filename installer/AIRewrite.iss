@@ -1,7 +1,7 @@
 ; Inno Setup script - edit the 4 defines for your brand. Build: build.bat (or open in Inno Setup).
 #define AppName "AI Rewrite"
-#define AppVersion "1.0.0"
-#define AppPublisher "Your Company"
+#define AppVersion "1.0.1"
+#define AppPublisher "Tanvir Joardar"
 #define AppURL "https://example.com"
 #define AppExe "AIRewrite.exe"
 

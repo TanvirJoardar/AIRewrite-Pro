@@ -57,6 +57,35 @@ def _row(*widgets, stretch_last: bool = False) -> QHBoxLayout:
     return h
 
 
+class _WheelSafeComboBox(QComboBox):
+    def wheelEvent(self, event) -> None:
+        if self.view().isVisible():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
+
+class _SettingsSpinBox(QSpinBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setProperty("focused", "false")
+
+    def focusInEvent(self, event) -> None:
+        super().focusInEvent(event)
+        self._set_focus_style(True)
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        self._set_focus_style(False)
+
+    def _set_focus_style(self, focused: bool) -> None:
+        self.setProperty("focused", "true" if focused else "false")
+        style = self.style()
+        style.unpolish(self)
+        style.polish(self)
+        self.update()
+
+
 class SettingsWindow(QMainWindow):
     saved = Signal()
     _done = Signal(object, object)
@@ -221,7 +250,7 @@ class SettingsWindow(QMainWindow):
                                         "No model names to look up.")
         card, cl = _card()
         cl.addWidget(_label("Provider", "h2"))
-        self.prov_combo = QComboBox()
+        self.prov_combo = _WheelSafeComboBox()
         for p in PROVIDERS: self.prov_combo.addItem(p.name, p.id)
         cl.addWidget(self.prov_combo)
         self.prov_note = _label("", "hint"); cl.addWidget(self.prov_note)
@@ -240,7 +269,7 @@ class SettingsWindow(QMainWindow):
         cl.addWidget(self.url_box)
 
         cl.addSpacing(4); cl.addWidget(_label("Model", "h2"))
-        self.model_combo = QComboBox(); self.model_combo.setEditable(True)
+        self.model_combo = _WheelSafeComboBox(); self.model_combo.setEditable(True)
         self.model_combo.lineEdit().setPlaceholderText("Press Test connection to pick one automatically")
         self.refresh_btn = QPushButton("\u21BB  Refresh list")
         cl.addLayout(_row(self.model_combo, self.refresh_btn))
@@ -488,8 +517,8 @@ class SettingsWindow(QMainWindow):
         sc, lay = _page("General")
         lc, ll = _card()
         ll.addWidget(_label("Translation", "h2"))
-        self.g_target = QComboBox(); self.g_target.setEditable(True); self.g_target.addItems(LANGUAGES)
-        self.g_fallback = QComboBox(); self.g_fallback.setEditable(True); self.g_fallback.addItems([""] + LANGUAGES)
+        self.g_target = _WheelSafeComboBox(); self.g_target.setEditable(True); self.g_target.addItems(LANGUAGES)
+        self.g_fallback = _WheelSafeComboBox(); self.g_fallback.setEditable(True); self.g_fallback.addItems([""] + LANGUAGES)
         ll.addWidget(_label("Translate into", "muted")); ll.addWidget(self.g_target)
         ll.addWidget(_label("If the text is already in that language, translate it into (optional)", "muted")); ll.addWidget(self.g_fallback)
         ll.addWidget(_label("Example: Translate into <b>English</b>, fallback <b>Bengali</b> \u2192 one hotkey translates "
@@ -503,8 +532,8 @@ class SettingsWindow(QMainWindow):
         self.g_restore = QCheckBox("Restore my clipboard after pasting")
         self.g_cache = QCheckBox("Remember recent results (instant if you repeat the same text)")
         sl.addWidget(self.g_autostart); sl.addWidget(self.g_toast); sl.addWidget(self.g_restore); sl.addWidget(self.g_cache)
-        self.g_pos = QComboBox(); self.g_pos.addItem("Near the mouse cursor", "cursor"); self.g_pos.addItem("Top of the screen", "top"); self.g_pos.addItem("Bottom of the screen", "bottom")
-        self.g_max = QSpinBox(); self.g_max.setRange(200, 50000); self.g_max.setSingleStep(500); self.g_max.setSuffix(" characters")
+        self.g_pos = _WheelSafeComboBox(); self.g_pos.addItem("Near the mouse cursor", "cursor"); self.g_pos.addItem("Top of the screen", "top"); self.g_pos.addItem("Bottom of the screen", "bottom")
+        self.g_max = _SettingsSpinBox(); self.g_max.setRange(200, 50000); self.g_max.setSingleStep(500); self.g_max.setSuffix(" characters")
         sl.addWidget(_label("Notification position", "muted")); sl.addWidget(self.g_pos)
         sl.addWidget(_label("Longest selection to process", "muted")); sl.addWidget(self.g_max)
         pv = QPushButton("Preview notifications"); sl.addWidget(pv)
@@ -520,7 +549,7 @@ class SettingsWindow(QMainWindow):
         self.g_chooser_enabled = QCheckBox("Show the conversion menu")
         cl.addWidget(self.g_chooser_enabled)
         cl.addWidget(_label("Open menu with", "muted"))
-        self.g_chooser_trigger = QComboBox()
+        self.g_chooser_trigger = _WheelSafeComboBox()
         self.g_chooser_trigger.addItem("A keyboard shortcut", "hotkey")
         self.g_chooser_trigger.addItem("After selecting text", "selection")
         self.g_chooser_trigger.addItem("Auto Detect", "auto_detect")
@@ -531,14 +560,14 @@ class SettingsWindow(QMainWindow):
         cl.addWidget(_label("Menu shortcut", "muted"))
         cl.addWidget(self.g_chooser_hotkey)
         cl.addWidget(_label("Selection delay", "muted"))
-        self.g_chooser_delay = QComboBox()
+        self.g_chooser_delay = _WheelSafeComboBox()
         for delay in (0.5, 1.0, 2.0):
             self.g_chooser_delay.addItem(f"{delay:g} seconds", delay)
         cl.addWidget(self.g_chooser_delay)
         self.g_chooser_show_hotkeys = QCheckBox("Show mode shortcuts in the menu")
         cl.addWidget(self.g_chooser_show_hotkeys)
         cl.addWidget(_label("Menu position", "muted"))
-        self.g_chooser_position = QComboBox()
+        self.g_chooser_position = _WheelSafeComboBox()
         for label, value in (("Above the selection", "above"), ("Near the cursor", "cursor"),
                              ("Center of screen", "center"), ("Top of screen", "top"),
                              ("Bottom of screen", "bottom")):
@@ -590,7 +619,7 @@ class SettingsWindow(QMainWindow):
     def _build_try(self) -> QWidget:
         sc, lay = _page("Try it", "Test your setup without leaving the app. Uses your saved settings.")
         card, cl = _card()
-        self.t_mode = QComboBox()
+        self.t_mode = _WheelSafeComboBox()
         self.t_in = QPlainTextEdit(); self.t_in.setPlaceholderText("Type or paste some text here..."); self.t_in.setMinimumHeight(120)
         self.t_in.setPlainText("i has went to the store yesterday and buyed two apple")
         self.t_out = QPlainTextEdit(); self.t_out.setReadOnly(True); self.t_out.setMinimumHeight(120); self.t_out.setPlaceholderText("The result appears here")
